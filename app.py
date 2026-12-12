@@ -6,11 +6,19 @@ from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 
 import yaml
-from flask import Flask, make_response, render_template, request
+from flask import (
+    Flask,
+    make_response,
+    render_template,
+    request,
+    send_from_directory,
+)
 
 import gate
 
-app = Flask(__name__, template_folder="templates")
+app = Flask(__name__, template_folder="templates", static_folder=None)
+
+BOOTSTRAP_DIST = Path(__file__).resolve().parent / "node_modules" / "bootstrap" / "dist"
 
 TRANSLATIONS = yaml.safe_load(
     (Path(__file__).resolve().parent / "translations.yml").read_text(encoding="utf-8")
@@ -145,6 +153,11 @@ def conductor():
         siblings=SIBLINGS,
         handoff=handoff_target(SIBLINGS, request.args.get(HANDOFF_PARAM)),
     )
+
+
+@app.route("/bootstrap/<path:asset>")
+def bootstrap_asset(asset):
+    return send_from_directory(BOOTSTRAP_DIST, asset)
 
 
 @app.route("/logout", methods=["GET", "POST"])

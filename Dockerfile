@@ -1,4 +1,9 @@
 # Dockerfile for cymais-logout-service
+FROM node:22-alpine@sha256:2dcba0c1231f6aeb65339ab6c76a46f4c1e5f697de5a48243abdcbf50edbc498 AS assets
+WORKDIR /assets
+COPY package.json package-lock.json ./
+RUN npm ci --ignore-scripts
+
 FROM python:3.11-slim@sha256:db20d8506e2f15b6db39b40b6015ca46bae855dec6dd326d462cfe79ae972893
 
 # Build argument for container port (default 8000)
@@ -19,6 +24,7 @@ RUN pip install --no-cache-dir --require-hashes -r requirements.txt \
 # Copy application code
 COPY app.py gate.py translations.yml ./
 COPY templates/ ./templates/
+COPY --from=assets /assets/node_modules/bootstrap/dist/ ./node_modules/bootstrap/dist/
 
 USER 10001:10001
 
