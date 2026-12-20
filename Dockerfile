@@ -5,6 +5,7 @@ FROM python:3.11-slim@sha256:db20d8506e2f15b6db39b40b6015ca46bae855dec6dd326d462
 ARG LOGOUT_PORT=8000
 # Expose port environment variable
 ENV LOGOUT_PORT=${LOGOUT_PORT}
+ENV LOGOUT_BIND_HOST=0.0.0.0
 
 # Set working directory
 WORKDIR /app
@@ -29,4 +30,4 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD ["python", "-c", "import os, urllib.request as u; u.build_opener(u.ProxyHandler({})).open('http://127.0.0.1:' + os.environ['LOGOUT_PORT'] + '/', timeout=4)"]
 
 # Start the Flask app with Gunicorn, binding to dynamic port
-CMD ["/bin/sh", "-c", "exec gunicorn --bind 0.0.0.0:${LOGOUT_PORT} --worker-class gthread --threads 8 app:app"]
+CMD ["/bin/sh", "-c", "exec gunicorn --bind ${LOGOUT_BIND_HOST}:${LOGOUT_PORT} --worker-class gthread --threads 8 app:app"]
