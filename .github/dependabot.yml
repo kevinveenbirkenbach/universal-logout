@@ -44,7 +44,9 @@ updates:
       - "python"
 
   - package-ecosystem: "npm"
-    directory: "/tests/e2e/runner"
+    directories:
+      - "/"
+      - "/tests/e2e/runner"
     schedule:
       interval: "daily"
       time: "00:00"
