@@ -18,7 +18,7 @@ RUN pip install --no-cache-dir --require-hashes -r requirements.txt \
  && useradd --system --uid 10001 --gid logout --no-create-home --shell /usr/sbin/nologin logout
 
 # Copy application code
-COPY app.py gate.py translations.yml ./
+COPY app.py gate.py gunicorn.conf.py healthcheck.py listener.py translations.yml ./
 COPY templates/ ./templates/
 
 USER 10001:10001
@@ -27,7 +27,7 @@ USER 10001:10001
 EXPOSE ${LOGOUT_PORT}
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD ["python", "-c", "import os, urllib.request as u; u.build_opener(u.ProxyHandler({})).open('http://' + os.environ['LOGOUT_BIND_HOST'] + ':' + os.environ['LOGOUT_PORT'] + '/', timeout=4)"]
+  CMD ["python", "healthcheck.py"]
 
-# Start the Flask app with Gunicorn, binding to dynamic port
-CMD ["/bin/sh", "-c", "exec gunicorn --bind ${LOGOUT_BIND_HOST}:${LOGOUT_PORT} --worker-class gthread --threads 8 app:app"]
+# Start the Flask app with Gunicorn; gunicorn.conf.py sets the address and the workers
+CMD ["gunicorn", "app:app"]
