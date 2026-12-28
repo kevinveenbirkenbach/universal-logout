@@ -1,7 +1,7 @@
 import ipaddress
 
 ANY_ADDRESS_PROBES = {"0.0.0.0": ("127.0.0.1",), "::": ("::1", "127.0.0.1")}
-PORTS = range(1024, 65536)
+PORTS = range(1, 65536)
 
 
 def _address(host):
@@ -18,10 +18,10 @@ def bind_port(port):
 
     :param port: value of ``LOGOUT_PORT``
     :return: the port as a number
-    :raises ValueError: the value is no port an unprivileged process may bind
+    :raises ValueError: the value is no port number
     """
     if not (port.isascii() and port.isdigit()) or int(port) not in PORTS:
-        raise ValueError(f"LOGOUT_PORT is no port from 1024 to 65535: {port!r}")
+        raise ValueError(f"LOGOUT_PORT is no port from 1 to 65535: {port!r}")
     return int(port)
 
 

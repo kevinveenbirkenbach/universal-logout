@@ -22,7 +22,7 @@ Universal Logout uses **two mechanisms**:
 
 ### 1) Clear-Site-Data (primary mechanism)
 
-Every response includes:
+Every response except the Bootstrap files of the page includes:
 
 ```text
 Clear-Site-Data: "cache","cookies","storage"
@@ -224,7 +224,9 @@ socket, because gunicorn leaves `IPV6_V6ONLY` at the kernel default. Where
 IPv6 address, a hostname or an empty value included, stops the service from
 starting. The health check asks the address the service binds.
 
-The page loads nothing from another host: Bootstrap ships inside the image.
+The page loads nothing from another host: Bootstrap ships inside the image. A
+proxy in front of the conductor has to pass `/bootstrap/` on as well as `/` and
+`/logout`.
 
 ### Docker Run
 

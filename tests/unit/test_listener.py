@@ -1,5 +1,3 @@
-"""The shipped image command and health check, started on real sockets."""
-
 import contextlib
 import http.client
 import json
@@ -117,7 +115,9 @@ def _probe(port, host):
 @pytest.mark.parametrize(
     ("host", "reached", "refused"),
     [
-        pytest.param(DEFAULT_HOST, ["127.0.0.1", "127.0.0.2"], [], id="the default"),
+        pytest.param(
+            DEFAULT_HOST, ["127.0.0.1", "127.0.0.2"], ["::1"], id="the default"
+        ),
         pytest.param("127.0.0.2", ["127.0.0.2"], ["127.0.0.1"], id="one IPv4 address"),
         pytest.param(
             "[::]", ["::1", "127.0.0.1"], [], id="both families", marks=needs_ipv6
@@ -138,20 +138,20 @@ def test_the_service_answers_where_it_binds(host, reached, refused):
         assert probe.returncode == 0, probe.stderr
 
 
-def test_the_default_serves_ipv4_alone():
-    assert listener.bind_target(DEFAULT_HOST, "8000") == "0.0.0.0:8000"
-
-
 @pytest.mark.parametrize("host", WRONG_HOSTS)
 def test_a_wrong_address_is_refused(host):
     with pytest.raises(ValueError, match="LOGOUT_BIND_HOST"):
         listener.bind_target(host, "8000")
 
 
-@pytest.mark.parametrize("port", ["", "http", "80", "65536", "-8000", "8000 --reload"])
+@pytest.mark.parametrize("port", ["", "http", "0", "65536", "-8000", "8000 --reload"])
 def test_a_wrong_port_is_refused(port):
     with pytest.raises(ValueError, match="LOGOUT_PORT"):
         listener.bind_target("0.0.0.0", port)
+
+
+def test_a_port_the_runtime_lets_everybody_bind_is_accepted():
+    assert listener.bind_target("0.0.0.0", "80").endswith(":80")
 
 
 def test_a_wrong_address_stops_the_service_and_names_the_setting():

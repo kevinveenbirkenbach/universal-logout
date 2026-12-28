@@ -37,5 +37,5 @@ EXPOSE ${LOGOUT_PORT}
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
   CMD ["python", "healthcheck.py"]
 
-# Start the Flask app with Gunicorn; gunicorn.conf.py sets the address and the workers
-CMD ["gunicorn", "app:app"]
+# Start the Flask app with Gunicorn, binding to dynamic port
+CMD ["gunicorn", "--worker-class", "gthread", "--threads", "8", "app:app"]
