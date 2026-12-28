@@ -211,7 +211,10 @@ Tags:
 
 The container runs as the unprivileged user `10001` and serves through one
 gunicorn process with eight threads, so the gate's `jti` memory covers every
-request. `LOGOUT_PORT` must stay above 1023.
+request. `LOGOUT_PORT` must stay above 1023. `LOGOUT_BIND_HOST` is the address
+gunicorn binds, `0.0.0.0` unless set; `[::]` serves IPv4 and IPv6 on one
+socket, because gunicorn leaves `IPV6_V6ONLY` at the kernel default. Where
+`net.ipv6.bindv6only` is `1`, `[::]` serves IPv6 alone.
 
 ### Docker Run
 
