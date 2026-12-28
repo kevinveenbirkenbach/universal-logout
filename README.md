@@ -94,7 +94,8 @@ When served via **HTTP**:
 - return **200 OK**
 - send strict anti-cache headers
 - always send `Clear-Site-Data: "cache","cookies","storage"`
-- additionally send best-effort `Set-Cookie` expirations (Path=/ only)
+- additionally send best-effort `Set-Cookie` expirations (Path=/ only), for each
+  cookie name once and for at most 600 names
 
 ---
 

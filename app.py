@@ -50,6 +50,7 @@ def negotiate_language(accept_languages, requested=None):
 
 
 HANDOFF_PARAM = "handoff"
+MAX_EXPIRED_COOKIES = 600
 
 
 def _url_list(raw):
@@ -201,6 +202,7 @@ def logout():
             name = part.split("=", 1)[0].strip()
             if name:
                 cookie_names.append(name)
+    cookie_names = list(dict.fromkeys(cookie_names))[:MAX_EXPIRED_COOKIES]
 
     if DEBUG:
         logger.debug(f"Cookies to expire: {cookie_names}")
