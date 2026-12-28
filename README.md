@@ -195,6 +195,11 @@ LOGOUT_GATE_CLIENTS={"web-app-xwiki": {"audience": "xwiki", "receiver": "https:/
   receiver that does not carry the application's key, and must strip the header
   before it passes the request on. Otherwise the gate adds nothing, because the
   receiver can still be reached directly.
+- The certificates of the issuer and of every receiver are checked as strictly as
+  Python 3.13 does by default. A private CA has to follow RFC 5280: a critical
+  `basicConstraints`, a `keyUsage` and a subject key identifier in the CA
+  certificate, and an authority key identifier in every certificate it issues.
+  Otherwise the gate answers `503` or `502`.
 
 ---
 
@@ -217,6 +222,8 @@ socket, because gunicorn leaves `IPV6_V6ONLY` at the kernel default. Where
 `net.ipv6.bindv6only` is `1`, `[::]` serves IPv6 alone. Any value but an IPv4 or
 IPv6 address, a hostname or an empty value included, stops the service from
 starting. The health check asks the address the service binds.
+
+The page loads nothing from another host: Bootstrap ships inside the image.
 
 ### Docker Run
 

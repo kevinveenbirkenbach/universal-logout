@@ -26,6 +26,8 @@ RUN pip install --no-cache-dir --require-hashes -r requirements.txt \
 COPY app.py gate.py gunicorn.conf.py healthcheck.py listener.py translations.yml ./
 COPY templates/ ./templates/
 COPY --from=assets /assets/node_modules/bootstrap/dist/ ./node_modules/bootstrap/dist/
+COPY --from=assets /assets/node_modules/bootstrap/LICENSE ./node_modules/bootstrap/
+COPY --from=assets /assets/node_modules/@popperjs/core/LICENSE.md ./node_modules/@popperjs/core/
 
 USER 10001:10001
 
