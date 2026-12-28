@@ -34,6 +34,7 @@ services:
     environment:
       LOGOUT_DOMAINS: "https://app.test.local"
       LOGOUT_SIBLINGS: "https://handoff-a.test.local"
+      LOGOUT_BIND_HOST: "[::]"
       LOGOUT_PORT: "8000"
     expose:
       - "8000"

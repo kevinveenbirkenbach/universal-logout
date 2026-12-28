@@ -6,11 +6,19 @@ from pathlib import Path
 from urllib.parse import urlencode, urlsplit
 
 import yaml
-from flask import Flask, make_response, render_template, request
+from flask import (
+    Flask,
+    make_response,
+    render_template,
+    request,
+    send_from_directory,
+)
 
 import gate
 
-app = Flask(__name__, template_folder="templates")
+app = Flask(__name__, template_folder="templates", static_folder=None)
+
+BOOTSTRAP_DIST = Path(__file__).resolve().parent / "node_modules" / "bootstrap" / "dist"
 
 TRANSLATIONS = yaml.safe_load(
     (Path(__file__).resolve().parent / "translations.yml").read_text(encoding="utf-8")
@@ -42,6 +50,7 @@ def negotiate_language(accept_languages, requested=None):
 
 
 HANDOFF_PARAM = "handoff"
+MAX_EXPIRED_COOKIES = 600
 
 
 def _url_list(raw):
@@ -126,6 +135,8 @@ NO_STORE_HEADERS = {
 
 @app.after_request
 def add_no_store(resp):
+    if request.endpoint == "bootstrap_asset":
+        return resp
     for k, v in NO_STORE_HEADERS.items():
         resp.headers.setdefault(k, v)
     return resp
@@ -145,6 +156,22 @@ def conductor():
         siblings=SIBLINGS,
         handoff=handoff_target(SIBLINGS, request.args.get(HANDOFF_PARAM)),
     )
+
+
+@app.route("/bootstrap/<path:asset>")
+def bootstrap_asset(asset):
+    return send_from_directory(BOOTSTRAP_DIST, asset)
+
+
+def names_to_expire(cookie_header):
+    """Read the cookie names ``/logout`` expires.
+
+    :param cookie_header: value of the ``Cookie`` header
+    :return: every name once, at most ``MAX_EXPIRED_COOKIES`` of them
+    """
+    pairs = (part.partition("=") for part in cookie_header.split(";"))
+    names = (name.strip() for name, separator, _value in pairs if separator)
+    return list(dict.fromkeys(filter(None, names)))[:MAX_EXPIRED_COOKIES]
 
 
 @app.route("/logout", methods=["GET", "POST"])
@@ -181,13 +208,7 @@ def logout():
         logger.debug(f"Scheme: {scheme}")
 
     # Extract cookie names visible to this request
-    cookie_header = request.headers.get("Cookie", "")
-    cookie_names = []
-    for part in cookie_header.split(";"):
-        if "=" in part:
-            name = part.split("=", 1)[0].strip()
-            if name:
-                cookie_names.append(name)
+    cookie_names = names_to_expire(request.headers.get("Cookie", ""))
 
     if DEBUG:
         logger.debug(f"Cookies to expire: {cookie_names}")

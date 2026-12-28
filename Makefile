@@ -59,8 +59,12 @@ install-dev:
 .PHONY: test
 test: test-unit test-e2e
 
+.PHONY: install-assets
+install-assets:
+	npm ci --ignore-scripts
+
 .PHONY: test-unit
-test-unit:
+test-unit: install-assets
 	$(PYTHON) -m pytest tests/unit -q
 
 .PHONY: test-fuzz
