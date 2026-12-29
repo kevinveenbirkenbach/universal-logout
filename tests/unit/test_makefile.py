@@ -1,5 +1,6 @@
 import shlex
 import subprocess
+from itertools import pairwise
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -13,12 +14,7 @@ def _mounts_of_lint():
         text=True,
         check=True,
     ).stdout
-    words = shlex.split(printed)
-    return [
-        value
-        for flag, value in zip(words, words[1:], strict=False)
-        if flag == "-v"
-    ]
+    return [value for flag, value in pairwise(shlex.split(printed)) if flag == "-v"]
 
 
 def test_every_linter_gets_the_checkout_read_only():
