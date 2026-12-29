@@ -1,6 +1,6 @@
 PYTHON ?= python3
 E2E_IMAGE := universal-logout:e2e
-DOCKER_RUN := docker run --rm -v "$(CURDIR):/repo" -w /repo
+DOCKER_RUN := docker run --rm -v "$(CURDIR):/repo:ro" -w /repo
 
 LINTERS := lint-python lint-javascript lint-json lint-yaml lint-toml lint-docker \
 	lint-markdown lint-actions lint-html lint-nginx lint-compose
@@ -33,7 +33,7 @@ lint-docker:
 		Dockerfile tests/e2e/cookie-lab/Dockerfile tests/e2e/runner/Dockerfile
 
 lint-markdown:
-	docker run --rm -v "$(CURDIR):/workdir" davidanson/markdownlint-cli2:latest
+	docker run --rm -v "$(CURDIR):/workdir:ro" davidanson/markdownlint-cli2:latest
 
 lint-actions:
 	$(DOCKER_RUN) rhysd/actionlint:latest -no-color
