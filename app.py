@@ -133,12 +133,18 @@ NO_STORE_HEADERS = {
 }
 
 
+def is_embedded(headers):
+    return headers.get("Sec-Fetch-Mode") == "no-cors"
+
+
 @app.after_request
 def add_no_store(resp):
     if request.endpoint == "bootstrap_asset":
         return resp
     for k, v in NO_STORE_HEADERS.items():
         resp.headers.setdefault(k, v)
+    if is_embedded(request.headers):
+        del resp.headers["Clear-Site-Data"]
     return resp
 
 
@@ -195,6 +201,9 @@ def logout():
     - Therefore we ONLY delete Path=/ cookies and rely on Clear-Site-Data
       for full correctness in secure contexts.
     """
+    if is_embedded(request.headers):
+        return make_response("An embedded resource logs nobody out.", 403)
+
     host = request.host.split(":")[0]
     parts = host.split(".")
     parent_domain = "." + ".".join(parts[-2:]) if len(parts) >= 2 else host

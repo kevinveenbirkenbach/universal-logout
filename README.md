@@ -34,6 +34,11 @@ Clear-Site-Data: "cache","cookies","storage"
 - storage (localStorage/sessionStorage/IndexedDB)
 - cache
 
+A resource that a page embeds, such as an image or a stylesheet, gets its
+response without this header, and `/logout` answers it with **403 Forbidden**
+and expires nothing. The browser marks such a request with
+`Sec-Fetch-Mode: no-cors`.
+
 ✅ **This is the only path-agnostic and wildcard-like deletion mechanism available in browsers.**
 
 ### 2) Set-Cookie expirations (fallback / best-effort)
