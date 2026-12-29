@@ -22,7 +22,7 @@ Universal Logout uses **two mechanisms**:
 
 ### 1) Clear-Site-Data (primary mechanism)
 
-Every response includes:
+Every response except the Bootstrap files of the page includes:
 
 ```text
 Clear-Site-Data: "cache","cookies","storage"
@@ -94,7 +94,8 @@ When served via **HTTP**:
 - return **200 OK**
 - send strict anti-cache headers
 - always send `Clear-Site-Data: "cache","cookies","storage"`
-- additionally send best-effort `Set-Cookie` expirations (Path=/ only)
+- additionally send best-effort `Set-Cookie` expirations (Path=/ only), for each
+  cookie name once and for at most 600 names
 
 ---
 
@@ -195,6 +196,11 @@ LOGOUT_GATE_CLIENTS={"web-app-xwiki": {"audience": "xwiki", "receiver": "https:/
   receiver that does not carry the application's key, and must strip the header
   before it passes the request on. Otherwise the gate adds nothing, because the
   receiver can still be reached directly.
+- The certificates of the issuer and of every receiver are checked as strictly as
+  Python 3.13 does by default. A private CA has to follow RFC 5280: a critical
+  `basicConstraints`, a `keyUsage` and a subject key identifier in the CA
+  certificate, and an authority key identifier in every certificate it issues.
+  Otherwise the gate answers `503` or `502`.
 
 ---
 
@@ -211,7 +217,16 @@ Tags:
 
 The container runs as the unprivileged user `10001` and serves through one
 gunicorn process with eight threads, so the gate's `jti` memory covers every
-request. `LOGOUT_PORT` must stay above 1023.
+request. `LOGOUT_PORT` must stay above 1023. `LOGOUT_BIND_HOST` is the address
+gunicorn binds, `0.0.0.0` unless set; `[::]` serves IPv4 and IPv6 on one
+socket, because gunicorn leaves `IPV6_V6ONLY` at the kernel default. Where
+`net.ipv6.bindv6only` is `1`, `[::]` serves IPv6 alone. Any value but an IPv4 or
+IPv6 address, a hostname or an empty value included, stops the service from
+starting. The health check asks the address the service binds.
+
+The page loads nothing from another host: Bootstrap ships inside the image. A
+proxy in front of the conductor has to pass `/bootstrap/` on as well as `/` and
+`/logout`.
 
 ### Docker Run
 

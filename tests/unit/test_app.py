@@ -92,3 +92,30 @@ def test_the_conductor_survives_an_empty_domain_list(client, module, monkeypatch
     monkeypatch.setattr(module, "DOMAINS", [])
     response = client.get("/")
     assert response.status_code == 200
+
+
+def _logout_with(app, cookie_header):
+    return app.test_client(use_cookies=False).get(
+        "/logout",
+        base_url="https://app.test.local",
+        headers={"Cookie": cookie_header},
+    )
+
+
+def test_a_full_browser_jar_is_expired_completely(app):
+    names = [f"cookie{number}" for number in range(180)]
+    response = _logout_with(app, "; ".join(f"{name}=1" for name in names))
+    assert all(len(_deletions(response, name)) == 3 for name in names)
+
+
+def test_a_repeated_cookie_name_is_expired_once(app):
+    response = _logout_with(app, "sid=1; sid=2; " * 100)
+    assert len(_deletions(response, "sid")) == 3
+
+
+def test_the_answer_stays_bounded_for_any_number_of_cookies(app):
+    header = ";".join(f"{number:x}=" for number in range(20_000))
+    answer = _logout_with(app, header)
+    size = sum(len(name) + len(value) for name, value in answer.headers)
+    assert answer.status_code == 200
+    assert size < 2 * len(header)

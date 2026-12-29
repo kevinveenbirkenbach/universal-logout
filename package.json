@@ -1,0 +1,7 @@
+{
+  "name": "universal-logout-assets",
+  "private": true,
+  "dependencies": {
+    "bootstrap": "5.3.0"
+  }
+}
