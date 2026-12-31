@@ -102,6 +102,10 @@ When served via **HTTP**:
 - additionally send best-effort `Set-Cookie` expirations (Path=/ only), for each
   cookie name once and for at most 600 names
 
+The exception is a request the browser marks with `Sec-Fetch-Mode: no-cors`,
+because a page embeds `/logout` as a resource: the answer is **403 Forbidden**
+without `Clear-Site-Data`, and nothing expires.
+
 ---
 
 ## Usage
@@ -229,9 +233,22 @@ socket, because gunicorn leaves `IPV6_V6ONLY` at the kernel default. Where
 IPv6 address, a hostname or an empty value included, stops the service from
 starting. The health check asks the address the service binds.
 
-The page loads nothing from another host: Bootstrap ships inside the image. A
-proxy in front of the conductor has to pass `/bootstrap/` on as well as `/` and
-`/logout`.
+Bootstrap ships inside the image, so the page loads no file from another host.
+It does send a request to every host in `LOGOUT_DOMAINS` while it signs the
+visitor out, and to the next host in `LOGOUT_SIBLINGS`. A proxy in front of the
+conductor has to pass `/bootstrap/` on as well as `/` and `/logout`.
+
+A content security policy in front of the page has to allow these requests, the
+page's own files and its inline script and style:
+
+```text
+Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src https://app.example.com https://nextcloud.example.com https://mastodon.example.com
+```
+
+`connect-src` names the origin of every entry in `LOGOUT_DOMAINS` and
+`LOGOUT_SIBLINGS`, and every origin the `/logout` of a domain or the start page
+of a sibling redirects to. A policy that sets `frame-ancestors` also has to name
+the origin of the IdP, because its logout page frames this one.
 
 ### Docker Run
 
