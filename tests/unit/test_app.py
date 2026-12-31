@@ -102,7 +102,8 @@ def _logout_with(app, cookie_header):
     )
 
 
-def test_a_full_browser_jar_is_expired_completely(app):
+def test_a_full_browser_jar_is_expired_completely(app, module, monkeypatch):
+    monkeypatch.setattr(module, "COOKIE_HEADER_BYTES", 100_000)
     names = [f"cookie{number}" for number in range(180)]
     response = _logout_with(app, "; ".join(f"{name}=1" for name in names))
     assert all(len(_deletions(response, name)) == 3 for name in names)

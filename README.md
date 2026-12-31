@@ -107,12 +107,22 @@ When served via **HTTP**:
 - send strict anti-cache headers
 - always send `Clear-Site-Data: "cache","cookies","storage"`
 - additionally send best-effort `Set-Cookie` expirations (Path=/ only), for each
-  cookie name once and for at most 600 names
+  cookie name once, for at most 600 names and at most `LOGOUT_COOKIE_BYTES`
+  bytes (3000 unless set)
 
 The exception is a request for a resource that a page embeds. The browser marks
 it with `Sec-Fetch-Mode: no-cors`, or with a `Sec-Fetch-Dest` other than
 `document`, `iframe`, `frame` or `empty`: the answer is **403 Forbidden**
 without `Clear-Site-Data`, and nothing expires.
+
+`LOGOUT_COOKIE_BYTES` keeps the answer inside the header buffer of a reverse
+proxy, 4k in many nginx installations: an answer that outgrows it becomes a
+502 and signs nobody out. The preset holds about 15 cookies with very short names,
+fewer with longer names or a long host. A cookie that no longer fits is left to
+`Clear-Site-Data`, and the log counts it. Over plain HTTP, where browsers may
+ignore that header, such a cookie can stay: raise the limit there, and the
+buffers of the proxy with it. A value that is not a whole number above 0 stops
+the start.
 
 ---
 

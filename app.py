@@ -13,6 +13,7 @@ from flask import (
     request,
     send_from_directory,
 )
+from werkzeug.http import dump_cookie
 
 import gate
 
@@ -107,9 +108,23 @@ def handoff_target(siblings, marker):
     return f"{queue[0]}/?{urlencode({HANDOFF_PARAM: ','.join(queue[1:])})}"
 
 
+def parse_cookie_bytes(raw):
+    """Read how many bytes the ``Set-Cookie`` headers of one answer may take.
+
+    :param raw: value of ``LOGOUT_COOKIE_BYTES``; ``""`` means 3000
+    :return: the limit in bytes
+    :raises ValueError: the value is not a whole number above 0
+    """
+    text = raw.strip() or "3000"
+    if not (text.isascii() and text.isdecimal()) or int(text) == 0:
+        raise ValueError(f"LOGOUT_COOKIE_BYTES is not a number above 0: {raw!r}")
+    return int(text)
+
+
 # Load domains from an env var (comma-separated)
 DOMAINS = [d.strip() for d in os.getenv("LOGOUT_DOMAINS", "").split(",") if d.strip()]
 SIBLINGS = parse_siblings(os.getenv("LOGOUT_SIBLINGS", ""))
+COOKIE_HEADER_BYTES = parse_cookie_bytes(os.getenv("LOGOUT_COOKIE_BYTES", ""))
 DEBUG = os.getenv("DEBUG_LOGOUT", "false").lower() in ("1", "true", "yes")
 
 logging.basicConfig(
@@ -187,6 +202,15 @@ def names_to_expire(cookie_header):
     return list(dict.fromkeys(filter(None, names)))[:MAX_EXPIRED_COOKIES]
 
 
+def header_bytes(lines):
+    """Count what ``Set-Cookie`` headers take up in an answer.
+
+    :param lines: their values
+    :return: size in bytes, with name, separator and line end of each
+    """
+    return sum(len(f"Set-Cookie: {line}\r\n".encode()) for line in lines)
+
+
 @app.route("/logout", methods=["GET", "POST"])
 def logout():
     """
@@ -239,40 +263,37 @@ def logout():
         response.headers[k] = v
 
     # Best-effort Set-Cookie deletion (Path=/ only, NO special cases)
+    left = COOKIE_HEADER_BYTES
+    skipped = 0
     for name in cookie_names:
-        # Parent domain
-        response.set_cookie(
-            key=name,
-            value="",
-            expires=0,
-            max_age=0,
-            domain=parent_domain,
-            path="/",
-            secure=is_https,
-            httponly=True,
-        )
+        # Trip-wire: response.set_cookie always adds Expires, a third of the line.
+        lines = [
+            dump_cookie(
+                name,
+                max_age=0,
+                sync_expires=False,
+                domain=domain,
+                path="/",
+                secure=is_https,
+                httponly=True,
+            )
+            for domain in (parent_domain, host, None)
+        ]
+        # Trip-wire: a reverse proxy answers 502 when the headers outgrow its
+        # buffer, and Clear-Site-Data is lost with them.
+        if header_bytes(lines) > left:
+            skipped += 1
+            continue
+        left -= header_bytes(lines)
+        for line in lines:
+            response.headers.add("Set-Cookie", line)
 
-        # Exact host
-        response.set_cookie(
-            key=name,
-            value="",
-            expires=0,
-            max_age=0,
-            domain=host,
-            path="/",
-            secure=is_https,
-            httponly=True,
-        )
-
-        # Host-only (no Domain attribute)
-        response.set_cookie(
-            key=name,
-            value="",
-            expires=0,
-            max_age=0,
-            path="/",
-            secure=is_https,
-            httponly=True,
+    if skipped:
+        logger.warning(
+            "%d of %d cookies got no Set-Cookie expiration: LOGOUT_COOKIE_BYTES is %d",
+            skipped,
+            len(cookie_names),
+            COOKIE_HEADER_BYTES,
         )
 
     return response
