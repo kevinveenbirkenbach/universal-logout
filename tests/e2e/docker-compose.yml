@@ -97,6 +97,8 @@ services:
       HANDOFF_C: "https://handoff-c.test.local"
       PLAYWRIGHT_BROWSERS_PATH: "/ms-playwright"
       CATALOGUE: "/work/translations.yml"
+      README: "/work/README.md"
     volumes:
+      - ../../README.md:/work/README.md:ro
       # the shipped catalogue itself, so the spec cannot drift from a copy
       - ../../translations.yml:/work/translations.yml:ro
