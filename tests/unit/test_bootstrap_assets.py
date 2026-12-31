@@ -49,3 +49,10 @@ def test_a_bootstrap_file_orders_no_clearing(client):
     response = client.get("/bootstrap/css/bootstrap.min.css")
     assert response.status_code == 200
     assert "Clear-Site-Data" not in response.headers
+
+
+@pytest.mark.parametrize(
+    "path", ["../package.json", "%2e%2e/package.json", "..%2f..%2f..%2fapp.py"]
+)
+def test_no_file_outside_the_bootstrap_folder_is_served(client, path):
+    assert client.get(f"/bootstrap/{path}").status_code == 404

@@ -37,7 +37,14 @@ Clear-Site-Data: "cache","cookies","storage"
 A resource that a page embeds, such as an image or a stylesheet, gets its
 response without this header, and `/logout` answers it with **403 Forbidden**
 and expires nothing. The browser marks such a request with
-`Sec-Fetch-Mode: no-cors`.
+`Sec-Fetch-Mode: no-cors`, or names in `Sec-Fetch-Dest` what it wants the
+response for. Only a page, a frame and a `fetch` sign out.
+
+This keeps an image or a stylesheet that somebody puts into a page from signing
+its readers out. It is no protection against a page that is built to sign them
+out: signing out asks for no confirmation. A request without both headers signs
+out; older browsers send none, and over plain HTTP browsers usually leave them
+out.
 
 ✅ **This is the only path-agnostic and wildcard-like deletion mechanism available in browsers.**
 
@@ -102,8 +109,9 @@ When served via **HTTP**:
 - additionally send best-effort `Set-Cookie` expirations (Path=/ only), for each
   cookie name once and for at most 600 names
 
-The exception is a request the browser marks with `Sec-Fetch-Mode: no-cors`,
-because a page embeds `/logout` as a resource: the answer is **403 Forbidden**
+The exception is a request for a resource that a page embeds. The browser marks
+it with `Sec-Fetch-Mode: no-cors`, or with a `Sec-Fetch-Dest` other than
+`document`, `iframe`, `frame` or `empty`: the answer is **403 Forbidden**
 without `Clear-Site-Data`, and nothing expires.
 
 ---

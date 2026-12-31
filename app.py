@@ -17,6 +17,7 @@ from flask import (
 import gate
 
 app = Flask(__name__, template_folder="templates", static_folder=None)
+app.jinja_env.autoescape = True
 
 BOOTSTRAP_DIST = Path(__file__).resolve().parent / "node_modules" / "bootstrap" / "dist"
 
@@ -132,9 +133,15 @@ NO_STORE_HEADERS = {
     "Referrer-Policy": "no-referrer",
 }
 
+SIGN_OUT_DESTINATIONS = {None, "document", "empty", "frame", "iframe"}
+
 
 def is_embedded(headers):
-    return headers.get("Sec-Fetch-Mode") == "no-cors"
+    """Tell whether a page asks for the response as one of its own resources."""
+    return (
+        headers.get("Sec-Fetch-Mode") == "no-cors"
+        or headers.get("Sec-Fetch-Dest") not in SIGN_OUT_DESTINATIONS
+    )
 
 
 @app.after_request

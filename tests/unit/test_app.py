@@ -119,3 +119,10 @@ def test_the_answer_stays_bounded_for_any_number_of_cookies(app):
     size = sum(len(name) + len(value) for name, value in answer.headers)
     assert answer.status_code == 200
     assert size < 2 * len(header)
+
+
+def test_a_configured_address_cannot_add_markup_to_the_page(
+    client, module, monkeypatch
+):
+    monkeypatch.setattr(module, "DOMAINS", ['https://a.test/"><b id="added">'])
+    assert '<b id="added">' not in client.get("/").get_data(as_text=True)

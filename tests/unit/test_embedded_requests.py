@@ -10,8 +10,8 @@ def signed_in(client):
     return client
 
 
-def _get(client, path, mode):
-    return client.get(path, base_url=APP, headers={"Sec-Fetch-Mode": mode})
+def _get(client, path, mode, **more):
+    return client.get(path, base_url=APP, headers={"Sec-Fetch-Mode": mode, **more})
 
 
 @pytest.mark.parametrize("path", ["/", "/logout", "/no-such-page"])
@@ -24,6 +24,35 @@ def test_an_embedded_resource_keeps_every_cookie(signed_in, path):
 
 def test_an_embedded_logout_is_answered_with_403(signed_in):
     assert _get(signed_in, "/logout", "no-cors").status_code == 403
+
+
+@pytest.mark.parametrize("path", ["/", "/logout"])
+@pytest.mark.parametrize(
+    ("mode", "destination"),
+    [
+        ("cors", "image"),
+        ("cors", "style"),
+        ("cors", "script"),
+        ("cors", "font"),
+        ("navigate", "object"),
+        ("navigate", "embed"),
+    ],
+)
+def test_no_embedded_type_signs_out_in_any_mode(signed_in, path, mode, destination):
+    response = _get(signed_in, path, mode, **{"Sec-Fetch-Dest": destination})
+    assert response.status_code == (403 if path == "/logout" else 200)
+    assert "Clear-Site-Data" not in response.headers
+    assert response.headers.get_all("Set-Cookie") == []
+
+
+@pytest.mark.parametrize(
+    ("mode", "destination"),
+    [("cors", "empty"), ("navigate", "document"), ("navigate", "iframe")],
+)
+def test_a_fetch_a_page_and_a_frame_sign_out(signed_in, mode, destination):
+    response = _get(signed_in, "/logout", mode, **{"Sec-Fetch-Dest": destination})
+    assert response.status_code == 200
+    assert response.headers["Clear-Site-Data"] == CLEAR_ALL
 
 
 @pytest.mark.parametrize("mode", ["cors", "navigate", "same-origin"])
