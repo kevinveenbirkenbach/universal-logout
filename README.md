@@ -124,6 +124,10 @@ ignore that header, such a cookie can stay: raise the limit there, and the
 buffers of the proxy with it. A value that is not a whole number above 0 stops
 the start.
 
+A request may carry up to 32 KiB of cookies. The proxy in front has to let as
+much through, in nginx with `large_client_header_buffers`: it refuses a longer
+`Cookie` header before this service can sign the browser out.
+
 ---
 
 ## Usage
@@ -208,7 +212,9 @@ LOGOUT_GATE_CLIENTS={"web-app-xwiki": {"audience": "xwiki", "receiver": "https:/
   section 2.6 of OpenID Connect Back-Channel Logout 1.0. A `jti` passes once:
   the gate remembers it for 150 seconds, at most 4096 of them, in the memory of
   its process. The keys are cached for 300 seconds and fetched again for an
-  unknown `kid` at most every 30 seconds.
+  unknown `kid` at most every 30 seconds. One request at a time fetches them;
+  another one that needs them waits at most 2 seconds, and after a failed fetch
+  the gate asks again after 5 seconds.
 - The gate answers `400` to a token that fails a check or comes again, `404` to
   an application it does not serve, `413` to a body over 16 KiB, `503` while the
   issuer's keys cannot be fetched or hold no usable key, and `502` when the
@@ -216,9 +222,11 @@ LOGOUT_GATE_CLIENTS={"web-app-xwiki": {"audience": "xwiki", "receiver": "https:/
   HTTP response. A token that passes goes to the receiver unchanged as the
   `logout_token` form field with the application's key in the
   `X-Logout-Gate-Key` header, and the gate answers `200` once the receiver
-  answered `2xx`. The gate uses no HTTP proxy and follows no redirect, so the key
-  reaches only the configured receiver, and it logs why it refused a token
-  without the key and with control characters escaped.
+  answered `2xx`. After a `502` the caller needs a new token, because the `jti`
+  of the old one has passed. The gate follows no redirect and forwards without an
+  HTTP proxy, so the key reaches only the configured receiver; only the fetch of
+  the issuer's keys honours `http_proxy` and `https_proxy`. It logs why it
+  refused a token, without the key and with control characters escaped.
 - The proxy in front of each application must refuse every request to the
   receiver that does not carry the application's key, and must strip the header
   before it passes the request on. Otherwise the gate adds nothing, because the

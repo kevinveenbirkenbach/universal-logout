@@ -276,6 +276,8 @@ def logout():
                 path="/",
                 secure=is_https,
                 httponly=True,
+                # Exception: Python keeps each distinct warning text, here with the name, forever.
+                max_size=0,
             )
             for domain in (parent_domain, host, None)
         ]

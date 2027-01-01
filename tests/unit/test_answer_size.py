@@ -51,6 +51,11 @@ def test_a_cookie_that_does_not_fit_keeps_no_other_from_expiring(app):
     assert _expired(response) == {"sid"}
 
 
+def test_a_long_name_leaves_no_warning_behind_in_the_process(app, recwarn):
+    _logout(app, f"{'n' * 6000}=1")
+    assert [str(warning.message)[:80] for warning in recwarn] == []
+
+
 def test_every_name_expires_on_all_three_scopes_or_not_at_all(app):
     response = _logout(app, "; ".join(f"cookie{number}=1" for number in range(180)))
     names = Counter(
