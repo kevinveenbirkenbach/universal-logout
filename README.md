@@ -110,7 +110,8 @@ When served via **HTTP**:
   cookie name once, for at most 600 names and at most `LOGOUT_COOKIE_BYTES`
   bytes (3000 unless set)
 
-The exception is a request for a resource that a page embeds. The browser marks
+One exception is a sign-out over plain HTTP that leaves cookies behind, see
+below. The other is a request for a resource that a page embeds. The browser marks
 it with `Sec-Fetch-Mode: no-cors`, or with a `Sec-Fetch-Dest` other than
 `document`, `iframe`, `frame` or `empty`: the answer is **403 Forbidden**
 without `Clear-Site-Data`, and nothing expires.
@@ -120,9 +121,12 @@ proxy, 4k in many nginx installations: an answer that outgrows it becomes a
 502 and signs nobody out. The preset holds about 15 cookies with very short names,
 fewer with longer names or a long host. A cookie that no longer fits is left to
 `Clear-Site-Data`, and the log counts it. Over plain HTTP, where browsers may
-ignore that header, such a cookie can stay: raise the limit there, and the
-buffers of the proxy with it. A value that is not a whole number above 0 stops
-the start.
+ignore that header, such a cookie can stay. The answer is then
+**431 Request Header Fields Too Large**, still with the expirations that fit,
+and the page marks the application as failed. Signing out again expires the
+next cookies; a cookie whose name alone is too long needs a higher limit, and
+larger buffers of the proxy with it. A value that is not a whole number above 0
+stops the start.
 
 A request may carry up to 32 KiB of cookies. The proxy in front has to let as
 much through, in nginx with `large_client_header_buffers`: it refuses a longer

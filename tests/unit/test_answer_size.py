@@ -7,12 +7,14 @@ import pytest
 PROXY_BUFFER = 4096
 
 
-def _logout(app, cookie_header, host="app.test.local"):
+def _logout_at(app, cookie_header, base_url):
     return app.test_client(use_cookies=False).get(
-        "/logout",
-        base_url=f"https://{host}",
-        headers={"Cookie": cookie_header},
+        "/logout", base_url=base_url, headers={"Cookie": cookie_header}
     )
+
+
+def _logout(app, cookie_header, host="app.test.local"):
+    return _logout_at(app, cookie_header, f"https://{host}")
 
 
 def _head_bytes(response):
@@ -68,6 +70,34 @@ def test_every_name_expires_on_all_three_scopes_or_not_at_all(app):
 def test_the_log_counts_the_cookies_that_did_not_fit(app, caplog):
     _logout(app, f"{'n' * 6000}=1; sid=1")
     assert "1 of 2 cookies" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("scheme", "cookie_header", "complete"),
+    [
+        ("http", "sid=1", True),
+        ("http", f"{'n' * 6000}=1; sid=1", False),
+        ("https", f"{'n' * 6000}=1; sid=1", True),
+    ],
+)
+def test_a_cookie_left_over_plain_http_is_no_success(
+    app, scheme, cookie_header, complete
+):
+    response = _logout_at(app, cookie_header, f"{scheme}://app.test.local")
+    assert (response.status_code == 200) is complete
+    assert _expired(response) == {"sid"}
+
+
+def test_signing_out_again_over_plain_http_gets_to_every_cookie(app):
+    left = {f"cookie{number}" for number in range(40)}
+    for _ in range(10):
+        cookies = "; ".join(f"{name}=1" for name in sorted(left))
+        response = _logout_at(app, cookies, "http://app.test.local")
+        left -= _expired(response)
+        if response.status_code == 200:
+            break
+    assert left == set()
+    assert response.status_code == 200
 
 
 @pytest.mark.parametrize("raw", ["0", "-1", "3k", "abc", "1.5"])

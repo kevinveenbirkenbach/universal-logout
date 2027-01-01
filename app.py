@@ -211,6 +211,44 @@ def header_bytes(lines):
     return sum(len(f"Set-Cookie: {line}\r\n".encode()) for line in lines)
 
 
+def expirations(names, domains, secure):
+    """Expire cookies on ``Path=/``, as many as one answer holds.
+
+    :param names: names of the cookies
+    :param domains: the scopes each name expires on, ``None`` for the host itself
+    :param secure: whether the browser came over HTTPS
+    :return: values for ``Set-Cookie``, and how many names did not fit
+    """
+    fitting = []
+    left = COOKIE_HEADER_BYTES
+    skipped = 0
+    for name in names:
+        # Trip-wire: response.set_cookie always adds Expires, a third of the line.
+        lines = [
+            dump_cookie(
+                name,
+                max_age=0,
+                sync_expires=False,
+                domain=domain,
+                path="/",
+                secure=secure,
+                httponly=True,
+                # Exception: Python keeps each distinct warning text, here with the name, forever.
+                max_size=0,
+            )
+            for domain in domains
+        ]
+        # Trip-wire: a reverse proxy answers 502 when the headers outgrow its
+        # buffer, and Clear-Site-Data is lost with them.
+        size = header_bytes(lines)
+        if size > left:
+            skipped += 1
+        else:
+            left -= size
+            fitting += lines
+    return fitting, skipped
+
+
 @app.route("/logout", methods=["GET", "POST"])
 def logout():
     """
@@ -262,33 +300,9 @@ def logout():
     for k, v in NO_STORE_HEADERS.items():
         response.headers[k] = v
 
-    # Best-effort Set-Cookie deletion (Path=/ only, NO special cases)
-    left = COOKIE_HEADER_BYTES
-    skipped = 0
-    for name in cookie_names:
-        # Trip-wire: response.set_cookie always adds Expires, a third of the line.
-        lines = [
-            dump_cookie(
-                name,
-                max_age=0,
-                sync_expires=False,
-                domain=domain,
-                path="/",
-                secure=is_https,
-                httponly=True,
-                # Exception: Python keeps each distinct warning text, here with the name, forever.
-                max_size=0,
-            )
-            for domain in (parent_domain, host, None)
-        ]
-        # Trip-wire: a reverse proxy answers 502 when the headers outgrow its
-        # buffer, and Clear-Site-Data is lost with them.
-        if header_bytes(lines) > left:
-            skipped += 1
-            continue
-        left -= header_bytes(lines)
-        for line in lines:
-            response.headers.add("Set-Cookie", line)
+    expired, skipped = expirations(cookie_names, (parent_domain, host, None), is_https)
+    for line in expired:
+        response.headers.add("Set-Cookie", line)
 
     if skipped:
         logger.warning(
@@ -297,5 +311,8 @@ def logout():
             len(cookie_names),
             COOKIE_HEADER_BYTES,
         )
+        if not is_https:
+            response.status_code = 431
+            response.set_data("Some cookies are left. Please sign out again.")
 
     return response

@@ -143,7 +143,9 @@ def test_a_browser_with_many_cookies_is_signed_out():
         connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
         with contextlib.closing(connection):
             connection.request(
-                "GET", "/logout", headers={"Cookie": f"planted={'x' * 30_000}"}
+                "GET",
+                "/logout",
+                headers={"Cookie": "planted=".ljust(32 * 1024, "x")},
             )
             response = connection.getresponse()
             assert response.status == 200
