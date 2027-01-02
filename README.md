@@ -123,10 +123,11 @@ fewer with longer names or a long host. A cookie that no longer fits is left to
 `Clear-Site-Data`, and the log counts it. Over plain HTTP, where browsers may
 ignore that header, such a cookie can stay. The answer is then
 **431 Request Header Fields Too Large**, still with the expirations that fit,
-and the page marks the application as failed. Signing out again expires the
-next cookies; a cookie whose name alone is too long needs a higher limit, and
-larger buffers of the proxy with it. A value that is not a whole number above 0
-stops the start.
+and the page marks the application as failed. Each answer picks its cookies at
+random, so signing out again gets to the others, even when some cookies belong to
+a path or domain that no expiration reaches. A cookie whose name alone is too long
+needs a higher limit, and larger buffers of the proxy with it. A value that is not
+a whole number above 0 stops the start.
 
 A request may carry up to 32 KiB of cookies. The proxy in front has to let as
 much through, in nginx with `large_client_header_buffers`: it refuses a longer

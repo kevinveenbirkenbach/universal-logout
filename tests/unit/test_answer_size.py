@@ -101,6 +101,12 @@ def test_signing_out_again_over_plain_http_gets_to_every_cookie(app):
     assert response.status_code == 200
 
 
+def test_cookies_that_never_expire_do_not_keep_the_last_one_from_expiring(app):
+    cookies = "; ".join([*(f"stays{number}=1" for number in range(30)), "sid=1"])
+    answers = (_logout_at(app, cookies, "http://app.test.local") for _ in range(100))
+    assert any("sid" in _expired(response) for response in answers)
+
+
 @pytest.mark.parametrize("raw", ["0", "-1", "3k", "abc", "1.5"])
 def test_a_limit_that_is_no_number_above_0_is_refused(module, raw):
     with pytest.raises(ValueError, match="LOGOUT_COOKIE_BYTES"):

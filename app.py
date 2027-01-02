@@ -1,6 +1,7 @@
 # app.py
 import logging
 import os
+import random
 import sys
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
@@ -195,11 +196,11 @@ def names_to_expire(cookie_header):
     """Read the cookie names ``/logout`` expires.
 
     :param cookie_header: value of the ``Cookie`` header
-    :return: every name once, at most ``MAX_EXPIRED_COOKIES`` of them
+    :return: every name once in random order, at most ``MAX_EXPIRED_COOKIES`` of them
     """
     pairs = (part.partition("=") for part in cookie_header.split(";"))
-    names = (name.strip() for name, separator, _value in pairs if separator)
-    return list(dict.fromkeys(filter(None, names)))[:MAX_EXPIRED_COOKIES]
+    names = {name.strip() for name, separator, _value in pairs if separator} - {""}
+    return random.sample(sorted(names), min(len(names), MAX_EXPIRED_COOKIES))
 
 
 def header_bytes(lines):
