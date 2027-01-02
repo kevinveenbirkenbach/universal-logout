@@ -73,18 +73,18 @@ def test_the_log_counts_the_cookies_that_did_not_fit(app, caplog):
 
 
 @pytest.mark.parametrize(
-    ("scheme", "cookie_header", "complete"),
+    ("scheme", "cookie_header", "status"),
     [
-        ("http", "sid=1", True),
-        ("http", f"{'n' * 6000}=1; sid=1", False),
-        ("https", f"{'n' * 6000}=1; sid=1", True),
+        ("http", "sid=1", 200),
+        ("http", f"{'n' * 6000}=1; sid=1", 431),
+        ("https", f"{'n' * 6000}=1; sid=1", 200),
     ],
 )
 def test_a_cookie_left_over_plain_http_is_no_success(
-    app, scheme, cookie_header, complete
+    app, scheme, cookie_header, status
 ):
     response = _logout_at(app, cookie_header, f"{scheme}://app.test.local")
-    assert (response.status_code == 200) is complete
+    assert response.status_code == status
     assert _expired(response) == {"sid"}
 
 
@@ -96,6 +96,7 @@ def test_signing_out_again_over_plain_http_gets_to_every_cookie(app):
         left -= _expired(response)
         if response.status_code == 200:
             break
+        assert response.status_code == 431
     assert left == set()
     assert response.status_code == 200
 
