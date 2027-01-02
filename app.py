@@ -1,6 +1,7 @@
 # app.py
 import logging
 import os
+import random
 import sys
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit
@@ -13,10 +14,12 @@ from flask import (
     request,
     send_from_directory,
 )
+from werkzeug.http import dump_cookie
 
 import gate
 
 app = Flask(__name__, template_folder="templates", static_folder=None)
+app.jinja_env.autoescape = True
 
 BOOTSTRAP_DIST = Path(__file__).resolve().parent / "node_modules" / "bootstrap" / "dist"
 
@@ -106,9 +109,23 @@ def handoff_target(siblings, marker):
     return f"{queue[0]}/?{urlencode({HANDOFF_PARAM: ','.join(queue[1:])})}"
 
 
+def parse_cookie_bytes(raw):
+    """Read how many bytes the ``Set-Cookie`` headers of one answer may take.
+
+    :param raw: value of ``LOGOUT_COOKIE_BYTES``; ``""`` means 3000
+    :return: the limit in bytes
+    :raises ValueError: the value is not a whole number above 0
+    """
+    text = raw.strip() or "3000"
+    if not (text.isascii() and text.isdecimal()) or int(text) == 0:
+        raise ValueError(f"LOGOUT_COOKIE_BYTES is not a number above 0: {raw!r}")
+    return int(text)
+
+
 # Load domains from an env var (comma-separated)
 DOMAINS = [d.strip() for d in os.getenv("LOGOUT_DOMAINS", "").split(",") if d.strip()]
 SIBLINGS = parse_siblings(os.getenv("LOGOUT_SIBLINGS", ""))
+COOKIE_HEADER_BYTES = parse_cookie_bytes(os.getenv("LOGOUT_COOKIE_BYTES", ""))
 DEBUG = os.getenv("DEBUG_LOGOUT", "false").lower() in ("1", "true", "yes")
 
 logging.basicConfig(
@@ -132,9 +149,15 @@ NO_STORE_HEADERS = {
     "Referrer-Policy": "no-referrer",
 }
 
+SIGN_OUT_DESTINATIONS = {None, "document", "empty", "frame", "iframe"}
+
 
 def is_embedded(headers):
-    return headers.get("Sec-Fetch-Mode") == "no-cors"
+    """Tell whether a page asks for the response as one of its own resources."""
+    return (
+        headers.get("Sec-Fetch-Mode") == "no-cors"
+        or headers.get("Sec-Fetch-Dest") not in SIGN_OUT_DESTINATIONS
+    )
 
 
 @app.after_request
@@ -173,11 +196,58 @@ def names_to_expire(cookie_header):
     """Read the cookie names ``/logout`` expires.
 
     :param cookie_header: value of the ``Cookie`` header
-    :return: every name once, at most ``MAX_EXPIRED_COOKIES`` of them
+    :return: every name once in random order, at most ``MAX_EXPIRED_COOKIES`` of them
     """
     pairs = (part.partition("=") for part in cookie_header.split(";"))
-    names = (name.strip() for name, separator, _value in pairs if separator)
-    return list(dict.fromkeys(filter(None, names)))[:MAX_EXPIRED_COOKIES]
+    names = {name.strip() for name, separator, _value in pairs if separator} - {""}
+    return random.sample(sorted(names), min(len(names), MAX_EXPIRED_COOKIES))
+
+
+def header_bytes(lines):
+    """Count what ``Set-Cookie`` headers take up in an answer.
+
+    :param lines: their values
+    :return: size in bytes, with name, separator and line end of each
+    """
+    return sum(len(f"Set-Cookie: {line}\r\n".encode()) for line in lines)
+
+
+def expirations(names, domains, secure):
+    """Expire cookies on ``Path=/``, as many as one answer holds.
+
+    :param names: names of the cookies
+    :param domains: the scopes each name expires on, ``None`` for the host itself
+    :param secure: whether the browser came over HTTPS
+    :return: values for ``Set-Cookie``, and how many names did not fit
+    """
+    fitting = []
+    left = COOKIE_HEADER_BYTES
+    skipped = 0
+    for name in names:
+        # Trip-wire: response.set_cookie always adds Expires, a third of the line.
+        lines = [
+            dump_cookie(
+                name,
+                max_age=0,
+                sync_expires=False,
+                domain=domain,
+                path="/",
+                secure=secure,
+                httponly=True,
+                # Exception: Python keeps each distinct warning text, here with the name, forever.
+                max_size=0,
+            )
+            for domain in domains
+        ]
+        # Trip-wire: a reverse proxy answers 502 when the headers outgrow its
+        # buffer, and Clear-Site-Data is lost with them.
+        size = header_bytes(lines)
+        if size > left:
+            skipped += 1
+        else:
+            left -= size
+            fitting += lines
+    return fitting, skipped
 
 
 @app.route("/logout", methods=["GET", "POST"])
@@ -231,41 +301,19 @@ def logout():
     for k, v in NO_STORE_HEADERS.items():
         response.headers[k] = v
 
-    # Best-effort Set-Cookie deletion (Path=/ only, NO special cases)
-    for name in cookie_names:
-        # Parent domain
-        response.set_cookie(
-            key=name,
-            value="",
-            expires=0,
-            max_age=0,
-            domain=parent_domain,
-            path="/",
-            secure=is_https,
-            httponly=True,
-        )
+    expired, skipped = expirations(cookie_names, (parent_domain, host, None), is_https)
+    for line in expired:
+        response.headers.add("Set-Cookie", line)
 
-        # Exact host
-        response.set_cookie(
-            key=name,
-            value="",
-            expires=0,
-            max_age=0,
-            domain=host,
-            path="/",
-            secure=is_https,
-            httponly=True,
+    if skipped:
+        logger.warning(
+            "%d of %d cookies got no Set-Cookie expiration: LOGOUT_COOKIE_BYTES is %d",
+            skipped,
+            len(cookie_names),
+            COOKIE_HEADER_BYTES,
         )
-
-        # Host-only (no Domain attribute)
-        response.set_cookie(
-            key=name,
-            value="",
-            expires=0,
-            max_age=0,
-            path="/",
-            secure=is_https,
-            httponly=True,
-        )
+        if not is_https:
+            response.status_code = 431
+            response.set_data("Some cookies are left. Please sign out again.")
 
     return response

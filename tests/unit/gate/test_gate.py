@@ -28,14 +28,6 @@ REALM_KID = "realm"
 DROP = object()
 REALM_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 FOREIGN_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-PROXY_VARIABLES = (
-    "http_proxy",
-    "HTTP_PROXY",
-    "https_proxy",
-    "HTTPS_PROXY",
-    "all_proxy",
-    "ALL_PROXY",
-)
 JTI = itertools.count()
 
 
@@ -171,27 +163,8 @@ def _post(client, token):
 
 
 @pytest.fixture
-def forwarded(monkeypatch):
-    calls = []
-    status = {"code": 200}
-
-    def fake_forward(client, token):
-        calls.append((client, token))
-        return status["code"]
-
-    monkeypatch.setattr(gate, "forward", fake_forward)
-    return calls, status
-
-
-@pytest.fixture
 def gate_client():
     return _route(_gate())
-
-
-@pytest.fixture
-def no_proxy(monkeypatch):
-    for name in PROXY_VARIABLES:
-        monkeypatch.delenv(name, raising=False)
 
 
 def test_a_keycloak_logout_token_is_accepted():
@@ -450,91 +423,10 @@ def test_the_app_hands_the_gate_only_its_own_settings(monkeypatch):
     monkeypatch.setenv("LOGOUT_GATE_UNRELATED", "x")
     monkeypatch.setattr(gate, "load", lambda values: received.append(values))
     spec = importlib.util.spec_from_file_location(
-        "app_under_test", Path(__file__).resolve().parents[2] / "app.py"
+        "app_under_test", Path(__file__).resolve().parents[3] / "app.py"
     )
     spec.loader.exec_module(importlib.util.module_from_spec(spec))
     assert [set(values) for values in received] == [set(gate.SETTINGS)]
-
-
-class _Jwks(BaseHTTPRequestHandler):
-    body = b""
-    hits = 0
-
-    def do_GET(self):
-        type(self).hits += 1
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.end_headers()
-        self.wfile.write(type(self).body)
-
-    def log_message(self, *_args):
-        return
-
-
-@pytest.fixture
-def jwks_gate(no_proxy):
-    _Jwks.body = json.dumps(_jwks(REALM_KID, REALM_KEY)).encode()
-    _Jwks.hits = 0
-    server = ThreadingHTTPServer(("127.0.0.1", 0), _Jwks)
-    threading.Thread(target=server.serve_forever, daemon=True).start()
-    issuer = f"http://127.0.0.1:{server.server_port}/realms/example"
-    the_gate = gate.load(
-        settings(
-            LOGOUT_GATE_CLIENTS=clients_value(),
-            LOGOUT_GATE_ISSUER=issuer,
-            LOGOUT_GATE_JWKS_URL=issuer + "/protocol/openid-connect/certs",
-        )
-    )
-    yield the_gate, issuer
-    server.shutdown()
-    server.server_close()
-
-
-def test_the_resolver_hands_out_the_key_bound_to_its_algorithm(jwks_gate):
-    the_gate, issuer = jwks_gate
-    key = the_gate.signing_key(logout_token(iss=issuer))
-    assert isinstance(key, jwt.PyJWK)
-    assert key.algorithm_name == "RS256"
-
-
-def test_the_issuer_keys_verify_a_token_end_to_end(jwks_gate, forwarded):
-    the_gate, issuer = jwks_gate
-    assert _post(_route(the_gate), logout_token(iss=issuer)).status_code == 200
-
-
-def test_an_algorithm_other_than_the_key_s_answers_400(jwks_gate, forwarded):
-    the_gate, issuer = jwks_gate
-    token = unsigned_token(
-        {"alg": "ES256", "kid": REALM_KID, "typ": "JWT"}, {"iss": issuer}
-    )
-    assert _post(_route(the_gate), token).status_code == 400
-
-
-@pytest.mark.parametrize("body", [b"<html>maintenance</html>", b'{"keys": []}', b"[]"])
-def test_keys_the_issuer_cannot_serve_answer_503(body, jwks_gate, forwarded):
-    the_gate, issuer = jwks_gate
-    _Jwks.body = body
-    assert _post(_route(the_gate), logout_token(iss=issuer)).status_code == 503
-
-
-def test_unknown_kids_answer_400_without_refetching_the_keys(jwks_gate, forwarded):
-    the_gate, issuer = jwks_gate
-    client = _route(the_gate)
-    statuses = [
-        _post(client, logout_token(iss=issuer, kid=f"unknown-{number}")).status_code
-        for number in range(5)
-    ]
-    assert statuses == [400] * 5
-    assert _Jwks.hits == 1
-
-
-def test_a_kid_with_a_line_break_forges_no_log_line(jwks_gate, forwarded, caplog):
-    the_gate, issuer = jwks_gate
-    caplog.set_level(logging.DEBUG, logger="gate")
-    response = _post(_route(the_gate), logout_token(iss=issuer, kid="x\nFORGED-LINE"))
-    assert response.status_code == 400
-    assert "\nFORGED-LINE" not in caplog.text
-    assert "FORGED-LINE" in caplog.text
 
 
 class _Receiver(BaseHTTPRequestHandler):

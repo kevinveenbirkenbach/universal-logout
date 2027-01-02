@@ -37,7 +37,14 @@ Clear-Site-Data: "cache","cookies","storage"
 A resource that a page embeds, such as an image or a stylesheet, gets its
 response without this header, and `/logout` answers it with **403 Forbidden**
 and expires nothing. The browser marks such a request with
-`Sec-Fetch-Mode: no-cors`.
+`Sec-Fetch-Mode: no-cors`, or names in `Sec-Fetch-Dest` what it wants the
+response for. Only a page, a frame and a `fetch` sign out.
+
+This keeps an image or a stylesheet that somebody puts into a page from signing
+its readers out. It is no protection against a page that is built to sign them
+out: signing out asks for no confirmation. A request without both headers signs
+out; older browsers send none, and over plain HTTP browsers usually leave them
+out.
 
 ✅ **This is the only path-agnostic and wildcard-like deletion mechanism available in browsers.**
 
@@ -100,11 +107,31 @@ When served via **HTTP**:
 - send strict anti-cache headers
 - always send `Clear-Site-Data: "cache","cookies","storage"`
 - additionally send best-effort `Set-Cookie` expirations (Path=/ only), for each
-  cookie name once and for at most 600 names
+  cookie name once, for at most 600 names and at most `LOGOUT_COOKIE_BYTES`
+  bytes (3000 unless set)
 
-The exception is a request the browser marks with `Sec-Fetch-Mode: no-cors`,
-because a page embeds `/logout` as a resource: the answer is **403 Forbidden**
+One exception is a sign-out over plain HTTP that leaves cookies behind, see
+below. The other is a request for a resource that a page embeds. The browser marks
+it with `Sec-Fetch-Mode: no-cors`, or with a `Sec-Fetch-Dest` other than
+`document`, `iframe`, `frame` or `empty`: the answer is **403 Forbidden**
 without `Clear-Site-Data`, and nothing expires.
+
+`LOGOUT_COOKIE_BYTES` keeps the answer inside the header buffer of a reverse
+proxy, 4k in many nginx installations: an answer that outgrows it becomes a
+502 and signs nobody out. The preset holds about 15 cookies with very short names,
+fewer with longer names or a long host. A cookie that no longer fits is left to
+`Clear-Site-Data`, and the log counts it. Over plain HTTP, where browsers may
+ignore that header, such a cookie can stay. The answer is then
+**431 Request Header Fields Too Large**, still with the expirations that fit,
+and the page marks the application as failed. Each answer picks its cookies at
+random, so signing out again gets to the others, even when some cookies belong to
+a path or domain that no expiration reaches. A cookie whose name alone is too long
+needs a higher limit, and larger buffers of the proxy with it. A value that is not
+a whole number above 0 stops the start.
+
+A request may carry up to 32 KiB of cookies. The proxy in front has to let as
+much through, in nginx with `large_client_header_buffers`: it refuses a longer
+`Cookie` header before this service can sign the browser out.
 
 ---
 
@@ -190,7 +217,9 @@ LOGOUT_GATE_CLIENTS={"web-app-xwiki": {"audience": "xwiki", "receiver": "https:/
   section 2.6 of OpenID Connect Back-Channel Logout 1.0. A `jti` passes once:
   the gate remembers it for 150 seconds, at most 4096 of them, in the memory of
   its process. The keys are cached for 300 seconds and fetched again for an
-  unknown `kid` at most every 30 seconds.
+  unknown `kid` at most every 30 seconds. One request at a time fetches them;
+  another one that needs them waits at most 2 seconds, and after a failed fetch
+  the gate asks again after 5 seconds.
 - The gate answers `400` to a token that fails a check or comes again, `404` to
   an application it does not serve, `413` to a body over 16 KiB, `503` while the
   issuer's keys cannot be fetched or hold no usable key, and `502` when the
@@ -198,9 +227,11 @@ LOGOUT_GATE_CLIENTS={"web-app-xwiki": {"audience": "xwiki", "receiver": "https:/
   HTTP response. A token that passes goes to the receiver unchanged as the
   `logout_token` form field with the application's key in the
   `X-Logout-Gate-Key` header, and the gate answers `200` once the receiver
-  answered `2xx`. The gate uses no HTTP proxy and follows no redirect, so the key
-  reaches only the configured receiver, and it logs why it refused a token
-  without the key and with control characters escaped.
+  answered `2xx`. After a `502` the caller needs a new token, because the `jti`
+  of the old one has passed. The gate follows no redirect and forwards without an
+  HTTP proxy, so the key reaches only the configured receiver; only the fetch of
+  the issuer's keys honours `http_proxy` and `https_proxy`. It logs why it
+  refused a token, without the key and with control characters escaped.
 - The proxy in front of each application must refuse every request to the
   receiver that does not carry the application's key, and must strip the header
   before it passes the request on. Otherwise the gate adds nothing, because the

@@ -138,6 +138,20 @@ def test_the_service_answers_where_it_binds(host, reached, refused):
         assert probe.returncode == 0, probe.stderr
 
 
+def test_a_browser_with_many_cookies_is_signed_out():
+    with _service("127.0.0.1") as port:
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+        with contextlib.closing(connection):
+            connection.request(
+                "GET",
+                "/logout",
+                headers={"Cookie": "planted=".ljust(32 * 1024, "x")},
+            )
+            response = connection.getresponse()
+            assert response.status == 200
+            assert "cookies" in response.headers["Clear-Site-Data"]
+
+
 @pytest.mark.parametrize("host", WRONG_HOSTS)
 def test_a_wrong_address_is_refused(host):
     with pytest.raises(ValueError, match="LOGOUT_BIND_HOST"):

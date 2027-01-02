@@ -43,6 +43,8 @@ MAX_AGE_SECONDS = 120
 REPLAY_WINDOW_SECONDS = MAX_AGE_SECONDS + CLOCK_SKEW_SECONDS
 SEEN_TOKENS_LIMIT = 4096
 TIMEOUT_SECONDS = 10
+FETCH_WAIT_SECONDS = 2
+RETRY_SECONDS = 5
 JWKS_LIFESPAN_SECONDS = 300
 MAX_BODY_BYTES = 16 * 1024
 KEY_HEADER = "X-Logout-Gate-Key"
@@ -165,21 +167,51 @@ def _signing_key(keys):
     :param keys: the ``PyJWKClient`` of the issuer's JWKS URL
     :return: callable mapping an encoded token to the ``PyJWK`` its ``kid`` names
     """
+    fetching = threading.Lock()
+    retry_at = -math.inf
+
+    def cached(kid):
+        jwk_set = keys.jwk_set_cache.get()
+        for key in jwk_set.keys if jwk_set else ():
+            if key.key_id == kid and key.public_key_use in ("sig", None):
+                return key
+        return None
+
+    def fetch(kid):
+        nonlocal retry_at
+        if time.monotonic() < retry_at:
+            raise KeysUnavailable("the last fetch failed moments ago")
+        try:
+            keys.get_signing_keys()
+        except (jwt.PyJWKClientError, jwt.PyJWKSetError, OSError, ValueError) as error:
+            retry_at = time.monotonic() + RETRY_SECONDS
+            raise KeysUnavailable(str(error)) from error
+        try:
+            return keys.get_signing_key(kid)
+        except (
+            jwt.PyJWKClientConnectionError,
+            jwt.PyJWKSetError,
+            OSError,
+            ValueError,
+        ) as error:
+            retry_at = time.monotonic() + RETRY_SECONDS
+            raise KeysUnavailable(str(error)) from error
+        except jwt.PyJWKClientError as error:
+            raise LogoutTokenError(str(error)) from error
 
     def resolve(token):
         kid = jwt.get_unverified_header(token).get("kid")
         if not isinstance(kid, str) or not kid:
             raise LogoutTokenError("the token header names no kid")
+        key = cached(kid)
+        if key:
+            return key
+        if not fetching.acquire(timeout=FETCH_WAIT_SECONDS):
+            raise KeysUnavailable("another request still waits for the issuer")
         try:
-            keys.get_signing_keys()
-        except (jwt.PyJWKClientError, jwt.PyJWKSetError, ValueError) as error:
-            raise KeysUnavailable(str(error)) from error
-        try:
-            return keys.get_signing_key(kid)
-        except (jwt.PyJWKClientConnectionError, jwt.PyJWKSetError, ValueError) as error:
-            raise KeysUnavailable(str(error)) from error
-        except jwt.PyJWKClientError as error:
-            raise LogoutTokenError(str(error)) from error
+            return fetch(kid)
+        finally:
+            fetching.release()
 
     return resolve
 

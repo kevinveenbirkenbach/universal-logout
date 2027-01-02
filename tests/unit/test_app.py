@@ -102,7 +102,8 @@ def _logout_with(app, cookie_header):
     )
 
 
-def test_a_full_browser_jar_is_expired_completely(app):
+def test_a_full_browser_jar_is_expired_completely(app, module, monkeypatch):
+    monkeypatch.setattr(module, "COOKIE_HEADER_BYTES", 100_000)
     names = [f"cookie{number}" for number in range(180)]
     response = _logout_with(app, "; ".join(f"{name}=1" for name in names))
     assert all(len(_deletions(response, name)) == 3 for name in names)
@@ -119,3 +120,10 @@ def test_the_answer_stays_bounded_for_any_number_of_cookies(app):
     size = sum(len(name) + len(value) for name, value in answer.headers)
     assert answer.status_code == 200
     assert size < 2 * len(header)
+
+
+def test_a_configured_address_cannot_add_markup_to_the_page(
+    client, module, monkeypatch
+):
+    monkeypatch.setattr(module, "DOMAINS", ['https://a.test/"><b id="added">'])
+    assert '<b id="added">' not in client.get("/").get_data(as_text=True)
